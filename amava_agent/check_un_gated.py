@@ -36,21 +36,28 @@ class AmazonEligibilityChecker:
                 "Reconnect SP-API with the Seller ID filled in."
             )
 
-    def resolve_asin(self, value: str, *, unit: str = "search_key") -> str | None:
+    def resolve_product(
+        self,
+        value: str,
+        *,
+        unit: str = "search_key",
+    ) -> tuple[str | None, str]:
+        """Return the resolved ASIN and the input type used for the lookup."""
         key = str(value).strip()
         if not key or key.upper() in _PLACEHOLDERS:
-            return None
+            return None, "INVALID"
 
         mode = unit.strip().lower().replace("-", "_").replace(" ", "_")
         if mode == "asin":
-            return key.upper() if _ASIN_RE.fullmatch(key) else None
+            return (key.upper(), "ASIN") if _ASIN_RE.fullmatch(key) else (None, "ASIN")
 
         identifier_type = _identifier_type(key, mode)
         if identifier_type == "ASIN":
-            return key.upper()
+            return key.upper(), "ASIN"
         if identifier_type:
+            lookup_key = _normalise_identifier(key, identifier_type)
             response = self.sp.catalog.search_catalog_items(
-                identifiers=[key],
+                identifiers=[lookup_key],
                 identifiers_type=identifier_type,
                 marketplace_ids=[self.marketplace_id],
                 page_size=1,
@@ -63,9 +70,13 @@ class AmazonEligibilityChecker:
             )
         items = _payload(response).get("items") or []
         if not items or not isinstance(items[0], dict):
-            return None
+            return None, identifier_type or "TITLE"
         asin = items[0].get("asin")
-        return str(asin).upper() if asin else None
+        return (str(asin).upper() if asin else None), identifier_type or "TITLE"
+
+    def resolve_asin(self, value: str, *, unit: str = "search_key") -> str | None:
+        asin, _input_type = self.resolve_product(value, unit=unit)
+        return asin
 
     def check_one(
         self,
@@ -74,7 +85,7 @@ class AmazonEligibilityChecker:
         unit: str = "search_key",
         condition_type: str = "new_new",
     ) -> dict[str, Any] | None:
-        asin = self.resolve_asin(value, unit=unit)
+        asin, input_type = self.resolve_product(value, unit=unit)
         if not asin:
             return None
         response = self.sp.restrictions.get_listings_restrictions(
@@ -88,6 +99,7 @@ class AmazonEligibilityChecker:
         eligibility, approval_required, status = _classify(details)
         return {
             "productASIN": asin,
+            "input_type": input_type,
             "status": status,
             "eligibility": eligibility,
             "approval_required": approval_required,
@@ -144,10 +156,20 @@ def _identifier_type(key: str, mode: str) -> str | None:
     ):
         return "ASIN"
     if key.isdigit():
+        # Spreadsheet imports often drop a UPC's leading zero. Restore it for
+        # an 11-digit value instead of treating the value as a title search.
+        if len(key) == 11:
+            return "UPC"
         return {8: "GTIN", 10: "ISBN", 12: "UPC", 13: "EAN", 14: "GTIN"}.get(
             len(key)
         )
     return None
+
+
+def _normalise_identifier(key: str, identifier_type: str) -> str:
+    if identifier_type == "UPC" and key.isdigit() and len(key) == 11:
+        return key.zfill(12)
+    return key
 
 
 def _restriction_details(restrictions: list[Any]) -> list[dict[str, str]]:

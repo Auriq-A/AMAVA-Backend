@@ -6,6 +6,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+/instance/
 /extra-tools/AGENT/AMAVAGENT/amztools/credentials.json
 
 node_modules/

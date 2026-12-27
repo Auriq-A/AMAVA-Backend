@@ -92,6 +92,7 @@ async def receive_checked_data(request: Request, user_id: int = Depends(current_
         AppStateStore(s).set(user_id, AppStateStore.CHECKED, {
             "results": data.get("results", {}),
             "skipped": data.get("skipped", []),
+            "summary": data.get("summary", {}),
             "unit": data.get("unit", "search_key"),
             "timestamp": _now(),
         })

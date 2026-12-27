@@ -113,6 +113,16 @@ class EligibilityTests(unittest.TestCase):
         self.assertTrue(item["approval_required"])
         self.assertIn("APPROVAL_REQUIRED", item["reason_codes"])
 
+    def test_auto_detect_restores_a_dropped_upc_leading_zero(self):
+        sp = fake_sp()
+        item = AmazonEligibilityChecker(sp).check_one(
+            "41689200657", unit="search_key"
+        )
+
+        self.assertEqual(item["input_type"], "UPC")
+        self.assertEqual(sp.catalog.calls[0]["identifiers"], ["041689200657"])
+        self.assertEqual(sp.catalog.calls[0]["identifiers_type"], "UPC")
+
 
 class ProfitTests(unittest.TestCase):
     def test_fba_uses_only_amazon_fulfilled_offer(self):
